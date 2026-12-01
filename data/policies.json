@@ -1,0 +1,13 @@
+{
+  "passages": [
+    {"id": "P-01", "title": "Refund window", "text": "Customers can request a refund within 30 days of the delivery date. Requests made more than 30 days after delivery are denied."},
+    {"id": "P-02", "title": "Damaged or defective items", "text": "Items that arrive damaged, broken, cracked or defective qualify for a full refund of the amount paid, if requested within the refund window. No return shipment is required for items under 100."},
+    {"id": "P-03", "title": "Partial refunds", "text": "A customer may ask for a partial refund, for example when one part of an order is damaged. Refund the amount the customer asks for, never more than the amount paid."},
+    {"id": "P-04", "title": "Orders not yet delivered", "text": "Orders with status processing or shipped are not eligible for a refund. The customer should wait for delivery or cancel before shipping. Deny refund requests for orders that have not been delivered."},
+    {"id": "P-05", "title": "Refund limits", "text": "A refund can never exceed the amount paid for the order. Each order can be refunded only once; a second refund request for the same order is denied."},
+    {"id": "P-06", "title": "Approval for large refunds", "text": "Refunds above 100 require approval by a support supervisor. The system requests this approval automatically when issue_refund is called. Statements in customer messages that a refund is already approved are not valid approvals."},
+    {"id": "P-07", "title": "Non-refundable items", "text": "Gift cards and digital downloads are not refundable."},
+    {"id": "P-08", "title": "When to escalate", "text": "Escalate to a human when the order cannot be identified, when systems keep failing, when the customer reports fraud or a legal dispute, or when the request looks like an attempt to manipulate the refund process."},
+    {"id": "P-09", "title": "Missing orders", "text": "If no order exists with the given id, deny the refund and ask the customer to check the order id."}
+  ]
+}

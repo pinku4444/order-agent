@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refund Agent Report</title>
+<style>
+:root{--bg:#fff;--ink:#0b0b10;--muted:#56605b;--line:#dfe7e2;--accent:#00a862;--soft:#eafaf2;--bad:#d2452f}
+@media (prefers-color-scheme:dark){:root{--bg:#07130d;--ink:#e6f3ec;--muted:#9db3a8;--line:#1f3a2d;--accent:#22c47e;--soft:#0d2218;--bad:#ff7a63}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:32px max(4vw,16px) 48px}
+h1{font-size:34px;letter-spacing:-.02em;margin:0 0 4px}
+h2{font-size:19px;margin:36px 0 12px}
+.sub{color:var(--muted);margin:0 0 24px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--bg)}
+.kpi .v{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi .l{color:var(--muted);font-size:14px}
+.kpi.lead{background:var(--accent);border-color:var(--accent);color:#04140c}
+.kpi.lead .l{color:#04140c}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr) 60px;gap:10px;align-items:center;margin:6px 0}
+.bar{height:16px;border-radius:3px;background:var(--accent)}
+.bar.esc{background:var(--bad)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.err{color:var(--bad);font-weight:600}
+.note{color:var(--muted);font-size:13px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Refund agent report</h1>
+  <p class="sub">{{ m.runs_total }} runs ({{ m.runs_finished }} finished, {{ m.runs_pending_approval }} awaiting approval) · generated {{ m.generated_at }}</p>
+
+  <section class="kpis">
+    <div class="kpi lead"><div class="v">{{ "%.1f"|format(m.success_rate*100) }}%</div><div class="l">Success rate</div></div>
+    <div class="kpi"><div class="v">{{ "%.1f"|format(m.tool_error_rate*100) }}%</div><div class="l">Tool-error rate ({{ m.tool_errors }}/{{ m.tool_calls }})</div></div>
+    <div class="kpi"><div class="v">{{ m.steps_mean }}</div><div class="l">Steps per run (max {{ m.steps_max }})</div></div>
+    <div class="kpi"><div class="v">{{ "%.1f"|format(m.escalation_rate*100) }}%</div><div class="l">Escalation rate</div></div>
+    <div class="kpi"><div class="v">{{ "%.0f"|format(m.latency_p95_ms) }} ms</div><div class="l">p95 latency (p50 {{ "%.0f"|format(m.latency_p50_ms) }} ms)</div></div>
+  </section>
+  <p class="note">Success = finished with a schema-valid decision and no internal error. Steps = model calls per run (cap 8). Latency excludes time waiting for a human approver. Automated resolution (refunded or denied without a person): {{ "%.1f"|format(m.automated_resolution_rate*100) }}%.</p>
+
+  <div class="grid2">
+    <section>
+      <h2>Decisions</h2>
+      {% set total = m.runs_finished or 1 %}
+      {% for d in ["refunded", "denied", "escalated"] %}
+      {% set n = m.decisions.get(d, 0) %}
+      <div class="row"><span>{{ d }}</span><div class="bar {{ 'esc' if d == 'escalated' }}" style="width:{{ (n / total * 100)|round(1) }}%"></div><span class="num">{{ n }}</span></div>
+      {% endfor %}
+      <p class="note">{{ m.approvals_required }} runs needed approval · {{ m.injection_flagged }} flagged for possible injection</p>
+    </section>
+    <section>
+      <h2>Steps per run</h2>
+      {% set hmax = (m.steps_hist.values()|max) if m.steps_hist else 1 %}
+      {% for k, v in m.steps_hist.items() %}
+      <div class="row"><span>{{ k }} step{{ "s" if k != 1 }}</span><div class="bar" style="width:{{ (v / hmax * 100)|round(1) }}%"></div><span class="num">{{ v }}</span></div>
+      {% else %}<p class="note">No finished runs yet.</p>{% endfor %}
+    </section>
+  </div>
+
+  <h2>Tools</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Tool</th><th class="num">Calls</th><th class="num">Errors</th><th class="num">Error rate</th><th class="num">p95 ms</th><th class="num">Max retry attempt</th></tr></thead>
+    <tbody>
+    {% for name, t in m.tools.items() %}
+      <tr><td><code>{{ name }}</code></td><td class="n">{{ t.calls }}</td><td class="n {{ 'err' if t.errors }}">{{ t.errors }}</td><td class="n">{{ "%.1f"|format(t.error_rate*100) }}%</td><td class="n">{{ t.latency_p95_ms }}</td><td class="n">{{ t.max_attempt }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">Model: {{ m.llm_calls }} calls, p95 {{ "%.0f"|format(m.llm_latency_p95_ms) }} ms, {{ m.tokens_in }} input / {{ m.tokens_out }} output tokens.</p>
+
+  <h2>Recent runs</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Run</th><th>Decision</th><th class="num">Steps</th><th class="num">Latency ms</th><th>Approval</th><th>Injection</th><th>Flags</th></tr></thead>
+    <tbody>
+    {% for r in m.recent_runs %}
+      <tr><td><code>{{ r.run_id }}</code></td><td>{{ r.decision }}</td><td class="n">{{ r.steps }}</td><td class="n">{{ r.latency_ms }}</td><td>{{ "yes" if r.approval else "" }}</td><td>{{ r.injection if r.injection != "none" else "" }}</td><td>{{ r.flags }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</main>
+</body>
+</html>

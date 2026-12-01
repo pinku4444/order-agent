@@ -1,0 +1,97 @@
+# Full stack: Postgres, Redis, Phoenix (traces), migrations + seed, API, workers.
+# The model server runs on the host (Ollama on macOS uses Metal; Docker on Mac has no GPU).
+# On a Linux GPU host, start the bundled Ollama instead:  docker compose --profile gpu up -d
+x-app: &app
+  build: .
+  image: refund-agent:latest
+  restart: unless-stopped
+  environment: &app-env
+    RA_DATABASE_URL: postgresql+psycopg://refund:refund@postgres:5432/refund
+    RA_REDIS_URL: redis://redis:6379/0
+    RA_OTLP_ENDPOINT: http://phoenix:6006/v1/traces
+    RA_LLM_PROVIDER: ${RA_LLM_PROVIDER:-ollama}
+    RA_LLM_BASE_URL: ${RA_LLM_BASE_URL:-http://host.docker.internal:11434}
+    RA_LLM_MODEL: ${RA_LLM_MODEL:-qwen3:4b-instruct}
+    RA_LLM_MAX_CONCURRENCY: ${RA_LLM_MAX_CONCURRENCY:-2}
+    RA_DATA_DIR: /srv/data
+    RA_VAR_DIR: /srv/var
+    RA_TRACES_FILE: /srv/var/traces.jsonl
+    RA_REQUESTER_API_KEYS: ${RA_REQUESTER_API_KEYS:-["dev-requester-key"]}
+    RA_APPROVER_API_KEYS: ${RA_APPROVER_API_KEYS:-["dev-approver-key"]}
+  volumes:
+    - appdata:/srv
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: {POSTGRES_USER: refund, POSTGRES_PASSWORD: refund, POSTGRES_DB: refund}
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U refund -d refund"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  phoenix:
+    image: ${PHOENIX_IMAGE:-arizephoenix/phoenix:latest}  # pin a version tag in production
+    restart: unless-stopped
+    ports: ["6006:6006", "4317:4317"]
+    volumes: [phoenix:/mnt/data]
+    environment: {PHOENIX_WORKING_DIR: /mnt/data}
+
+  migrate:
+    <<: *app
+    restart: "no"
+    user: root
+    command: >
+      sh -c "mkdir -p /srv/data /srv/var && cp -n /app/data/*.json /srv/data/ &&
+             alembic upgrade head && refund-agent seed --keep-db && chown -R 10001:10001 /srv"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["refund-agent", "worker"]
+    healthcheck: {disable: true}
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  ollama:
+    profiles: [gpu]
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    environment: {OLLAMA_NUM_PARALLEL: "8", OLLAMA_KEEP_ALIVE: "30m"}
+    volumes: [ollama:/root/.ollama]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+volumes:
+  pgdata:
+  phoenix:
+  appdata:
+  ollama:
